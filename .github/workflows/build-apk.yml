@@ -23,18 +23,16 @@ jobs:
             unzip -o "$z" -d .
           done
 
-      - name: Localizar projeto Android
-        shell: bash
+      - name: Localizar projeto
         run: |
-          FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.gradle/*' | head -n 1)
+          FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
           if [ -z "$FILE" ]; then
-            echo "Não foi encontrado settings.gradle"
+            echo "Projeto Android não encontrado"
             exit 1
           fi
-          DIR=$(dirname "$FILE")
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "PROJECT_DIR=$(dirname "$FILE")" >> "$GITHUB_ENV"
 
-      - name: Preparar Java 17
+      - name: Preparar Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -46,11 +44,24 @@ jobs:
           gradle-version: '8.9'
 
       - name: Compilar APK
+        id: compile
+        continue-on-error: true
         run: |
           cd "$PROJECT_DIR"
-          gradle --no-daemon assembleDebug --stacktrace
+          set -o pipefail
+          gradle --no-daemon assembleDebug --stacktrace --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Mostrar erro completo
+        if: steps.compile.outcome == 'failure'
+        run: |
+          echo "========== ERROS ENCONTRADOS =========="
+          grep -niE "what went wrong|error:|e: .*kt:|unresolved reference|exception|could not" build.log | head -n 60 || true
+          echo "========== FINAL DO LOG =========="
+          tail -n 100 build.log
+          exit 1
 
       - name: Publicar APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: LiveBotAI-apk
