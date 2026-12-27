@@ -11,39 +11,48 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Baixar código
         uses: actions/checkout@v4
 
-      - name: Preparar Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Preparar Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Extrair projeto caso esteja dentro de um ZIP
-        shell: bash
+      - name: Extrair ZIP
         run: |
           shopt -s nullglob
           for z in ./*.zip; do
             unzip -o "$z" -d .
           done
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
 
-      - name: Compilar APK de depuração
-        run: gradle --no-daemon --stacktrace --warning-mode all assembleDebug
+      - name: Localizar projeto Android
+        shell: bash
+        run: |
+          FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.gradle/*' | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "Não foi encontrado settings.gradle"
+            exit 1
+          fi
+          DIR=$(dirname "$FILE")
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - name: Preparar Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon assembleDebug --stacktrace
 
       - name: Publicar APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: LiveBotAI-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
